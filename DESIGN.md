@@ -1,4 +1,4 @@
-# Frog Blast design system
+# Pond Pennies design system
 
 Source of truth: `src/style.css` (tokens and components), `src/render/draw.ts` (arena palette and
 sprites), `src/render/looks.ts` (frog identities). This file describes what the final source implements.
@@ -24,7 +24,8 @@ CSS custom properties in `src/style.css` `:root`:
 | `--text-dim` | `#b9cfc6` | hints, secondary copy, table headers |
 | `--accent` / `--accent-hover` | `#ff8a1f` / `#ffa24a` | primary buttons, Bomb button, low-time timer |
 | `--accent-ink` | `#231407` | text on accent |
-| `--leaf` | `#8fd06b` | checked radio/checkbox, outline of human players' roster cards |
+| `--leaf` | `#8fd06b` | level flag icon, checked radio/checkbox, outline of human players' roster cards |
+| `--coin` | `#ffd23f` | coin icon in the HUD and on the result panels; same gold as the arena coins |
 | `--focus` | `#ffd23f` | focus ring, earned round-win pips, match leader row |
 | `--danger` | `#ff6b5a` | "out" marker in the roster |
 | `--moss` | `#4f8a3a` | canvas placeholder before the first frame |
@@ -32,7 +33,9 @@ CSS custom properties in `src/style.css` `:root`:
 Arena palette (`C` in `src/render/draw.ts`): moss floor `#4f8a3a`/`#4a8436` with speck colours, pale stone
 pillars `#e0dccb` with `#b8b19b`/`#8e8774` shading, dark mossy perimeter `#2f5a4a`, crates `#b9763b` /
 `#81501f` / `#dc9d58`, blasts `#ff7a1a` → `#ffb52e` → `#fff0b3`. Upgrade tiles: bomb `#2f6f86`, fire
-`#c2412b`, speed `#7b4fc2`, each with a distinct cream icon so colour is never the only cue.
+`#c2412b`, speed `#7b4fc2`, each with a distinct cream icon so colour is never the only cue. Coins: face
+`#ffd23f`, rim and lily-pad stamp `#8a5a00`, highlight `#fff6c9`; round and slowly turning, while upgrades are
+rounded squares.
 
 Frogs (`src/render/looks.ts`): Moss (green, red bandana), Lily (blue, gold crown), Sunny (yellow, pink
 flower), Ink (purple, sunglasses).
@@ -44,9 +47,9 @@ back to `ui-rounded, "Segoe UI", system-ui, sans-serif`. Imported at the top of 
 
 | Token | Size | Role |
 | --- | --- | --- |
-| `--fs-1` | 14px | hints, roster names/stats, table headers, round label |
-| `--fs-2` | 16px | body, buttons |
-| `--fs-3` | 20px | big buttons, timer, dialog subheads, Bomb label |
+| `--fs-1` | 14px | "Based on Frog Blast", hints, coin and level units, goal line, roster names/stats, table headers, round label |
+| `--fs-2` | 16px | body, buttons, HUD coin and level numbers |
+| `--fs-3` | 20px | big buttons, coin and level totals on result panels, timer, dialog subheads, Bomb label |
 | `--fs-4` | 28px | overlay and dialog titles |
 | `--fs-5` | 40px | the game title, countdown banner |
 
@@ -67,10 +70,12 @@ Spacing scale `--sp-1..6` = 4, 8, 12, 16, 24, 32px. Radii `--r-1` 8px (buttons, 
   `fitArena()` in `src/main.ts` sizes the arena canvas to the largest 15:13 rectangle the stage allows
   (ResizeObserver), so it never overflows and never scrolls. The canvas has a fixed 720×624 drawing
   buffer (48px per tile).
-- **HUD** (`.hud`): one row on desktop (four roster cards, timer, buttons). At ≤720px the timer and
-  buttons sit on top and the roster becomes a 4-column grid of compact cards (portrait + win pips, then
-  bombs and range); names move to each card's `aria-label`.
+- **HUD** (`.hud`): one row on desktop (four roster cards, timer, coin and level counts, buttons). At ≤1040px
+  the counts (`.tally`) move to their own centred row. At ≤860px portraits shrink to 28px and stat gaps to 4px.
+  At ≤760px the timer and buttons sit on top, the roster becomes a 4-column grid of compact cards (portrait +
+  win pips, then bombs and range; names move to each card's `aria-label`) and the counts are a third row.
 - Touch controls: 156px d-pad on the left, 112px Bomb button on the right, safe-area padding at the bottom.
+  While a panel is open it may cover the idle touch controls (`.show-touch .overlay`), never the HUD.
 
 ## Elevation & Depth
 
@@ -96,11 +101,16 @@ pixel art at 48px tiles.
 - **Roster card** (`.fr`, built in `buildRoster()` in `src/main.ts`): portrait canvas, name ("P1 Moss"),
   win pips (`.pip.on`), bombs and blast range with icons. `.human` adds a leaf outline; `.out` dims the
   card and appends "· out".
+- **Counts** (`.tally`, painted by `updateHud()` / `goalText()` in `src/main.ts`): coin icon + number, flag icon +
+  number, and one goal line ("Goal: 2 of 5 coins", "Goal: last frog standing", "You are out", "Level complete",
+  "Level over"). A count that rises gives its icon a 260ms bump.
+- **Result totals** (`.ov-tally`, a `dl`): coins and levels of the match on round and match results. Label over
+  number on desktop, one line each at ≤760px.
 - **Overlay** (`.overlay` > `.panel[role=dialog]`): pause, round result, match result. Title, one line of
-  text, optional standings table (`.standings`, leader row highlighted), action buttons. Focus moves to the
+  text, coin and level totals, optional standings table (`.standings`, leader row highlighted), action buttons. Focus moves to the
   first action, Tab is trapped inside, buttons ignore clicks in the first 350ms so a held bomb key cannot
-  skip a result.
-- **How to play** (`dialog.howto`): native `<dialog>` (Escape closes, focus returns), controls as a
+  skip a result. `.ov-actions` is sticky, so the buttons stay in view when a short screen makes the panel scroll.
+- **How to play** (`dialog.howto`): native `<dialog>` (Escape closes, focus returns, opens at the top with the heading focused), controls as a
   definition list with `kbd` keys, rules as lists.
 - **Touch controls** (`.dpad`, `.bomb-btn`): pointer-captured d-pad that follows the finger between
   directions, separate pointer for the Bomb button; release, cancel and lost capture all stop movement.
@@ -120,6 +130,7 @@ pixel art at 48px tiles.
 
 Frog hop bob, squash on bomb drop, pickup pulse, scared eyes when a rival falls, a victory jump, bomb
 pulse that speeds up and flashes red in the last quarter of its fuse, short blast grow/shrink, crate
-splinters and smoke (capped at 120 particles), and a small screen shake. With `prefers-reduced-motion:
-reduce`, particles, shake, hop/bob, bomb pulse and the banner pop are off; state changes stay visible
+splinters and smoke, a ring and sparks when a coin is grabbed, a larger burst when a level is completed
+(capped at 120 particles), and a small screen shake. With `prefers-reduced-motion:
+reduce`, particles, shake, hop/bob, coin spin, bomb pulse, icon bump and the banner pop are off; state changes stay visible
 (fuse length, red flash, flattened frog, overlays).

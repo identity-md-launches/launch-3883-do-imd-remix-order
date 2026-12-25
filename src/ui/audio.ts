@@ -3,7 +3,7 @@
  * fetched). The AudioContext is only created inside a user gesture, so nothing
  * can autoplay; muted state is honoured before any node is created.
  */
-type Sfx = 'place' | 'boom' | 'crate' | 'pickup' | 'out' | 'tick' | 'go' | 'win' | 'draw' | 'click' | 'match';
+type Sfx = 'place' | 'boom' | 'crate' | 'pickup' | 'out' | 'tick' | 'go' | 'win' | 'draw' | 'click' | 'match' | 'coin' | 'level';
 
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -80,6 +80,8 @@ export class Sound {
       case 'boom': this.burst(0.5, 1800, 0.55); this.tone(90, 0.35, 'sine', 0.35, 40); break;
       case 'crate': this.burst(0.12, 3200, 0.12); break;
       case 'pickup': [660, 880, 1100].forEach((f, i) => this.tone(f, 0.09, 'square', 0.08, undefined, i * 0.06)); break;
+      case 'coin': this.tone(1568, 0.07, 'sine', 0.2); this.tone(2093, 0.22, 'sine', 0.2, undefined, 0.06); break;
+      case 'level': [587, 740, 880, 1175].forEach((f, i) => this.tone(f, 0.16, 'triangle', 0.18, undefined, i * 0.09)); [880, 1175, 1480].forEach((f) => this.tone(f, 0.5, 'sine', 0.09, undefined, 0.4)); break;
       case 'out': this.tone(520, 0.4, 'sawtooth', 0.12, 110); break;
       case 'tick': this.tone(740, 0.07, 'square', 0.08); break;
       case 'go': this.tone(990, 0.18, 'square', 0.1); break;

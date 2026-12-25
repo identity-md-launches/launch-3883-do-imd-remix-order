@@ -24,7 +24,7 @@ async function test(name, fn) {
 }
 function assert(c, msg) { if (!c) throw new Error(msg); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.webp': 'image/webp' };
 
 const HOST_HTML = `<!doctype html><html><body><h1>Host</h1>
 <iframe id="g" sandbox="allow-scripts allow-pointer-lock" src="${BASE}index.html?e2e" width="900" height="700"></iframe>
@@ -72,18 +72,21 @@ async function waitPhase(page, phase, timeout = 8000) {
 // ---------- static export checks ----------
 await test('manifest is exactly the required object', async () => {
   const m = JSON.parse(fs.readFileSync(path.join(dist, 'pepe-game.json'), 'utf8'));
-  const want = {"schemaVersion":"pepe-browser-game/1","title":"Frog Blast","version":"1.0.0","summary":"Drop bombs, blast through crates and outsmart rival frogs.","description":"A classic garden bomb arena with chain reactions and collectible upgrades.\n\nPlay solo against bots or challenge a friend on the same keyboard. First to three round wins takes the match.","controls":"Player 1: WASD and Space. Player 2: arrow keys and Enter. Mobile: directional pad and bomb button. P or Escape pauses.","genre":"arcade","players":2,"mobile":true,"entry":"index.html","cover":"cover.svg"};
+  const want = {"schemaVersion":"pepe-browser-game/1","title":"Pond Pennies","version":"1.0.0","summary":"Blast through crates, grab gold coins and outsmart rival frogs.","description":"A garden bomb arena with chain reactions, upgrades and gold coins. Based on Frog Blast.\n\nPlay solo against bots or challenge a friend on the same keyboard. First to three round wins takes the match.","controls":"Player 1: WASD and Space. Player 2: arrow keys and Enter. Mobile: directional pad and bomb button. P or Escape pauses.","genre":"arcade","players":2,"mobile":true,"entry":"index.html","cover":"cover.webp"};
   assert(JSON.stringify(m) === JSON.stringify(want), 'manifest differs');
   assert(fs.existsSync(path.join(dist, m.entry)) && fs.existsSync(path.join(dist, m.cover)), 'entry/cover missing');
 });
-await test('cover.svg is 1200x630 with matching viewBox', async () => {
-  const s = fs.readFileSync(path.join(dist, 'cover.svg'), 'utf8');
-  const tag = s.match(/<svg[^>]*>/)[0];
-  assert(/width="1200"/.test(tag) && /height="630"/.test(tag) && /viewBox="0 0 1200 630"/.test(tag), tag);
+await test('cover.webp is a 1280x800 WebP', async () => {
+  const b = fs.readFileSync(path.join(dist, 'cover.webp'));
+  assert(b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 15) === 'WEBPVP8', 'not a WebP');
+  const kind = b.toString('latin1', 12, 16);
+  const size = kind === 'VP8X' ? [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1]
+    : [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+  assert(size[0] === 1280 && size[1] === 800, `${kind} ${size}`);
 });
 await test('index.html uses only relative local asset URLs that exist', async () => {
   const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
-  const refs = [...html.matchAll(/(?:src|href|content)="([^"]+)"/g)].map((m) => m[1]).filter((v) => /\.(js|css|svg|png|json|woff2?)$/.test(v));
+  const refs = [...html.matchAll(/(?:src|href|content)="([^"]+)"/g)].map((m) => m[1]).filter((v) => /\.(js|css|svg|png|webp|json|woff2?)$/.test(v));
   assert(refs.length >= 4, 'few refs');
   for (const r of refs) {
     assert(!/^(\/|https?:|\/\/)/.test(r), `non-relative ${r}`);
@@ -95,7 +98,7 @@ await test('index.html uses only relative local asset URLs that exist', async ()
   }
 });
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--disable-audio-output', ...(process.env.IMD_BROWSER_ARGS?.split(' ') ?? [])] });
 
 // ---------- standalone desktop ----------
 {
@@ -106,7 +109,8 @@ const browser = await chromium.launch();
     const m = await page.evaluate(() => window.__frogBlast.menuState());
     assert(m.audio === 'none', `audio context exists before gesture: ${m.audio}`);
     assert(m.loops === 1, 'loops');
-    assert((await page.title()).includes('Frog Blast'), 'title');
+    assert((await page.title()).includes('Pond Pennies'), 'title');
+    assert((await page.textContent('.based')) === 'Based on Frog Blast', 'based on');
     await page.screenshot({ path: path.join(shotDir, 'menu-1440.png') });
   });
 

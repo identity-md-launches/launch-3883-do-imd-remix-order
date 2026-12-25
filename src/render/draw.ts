@@ -26,6 +26,10 @@ const C = {
   fire1: '#ff7a1a',
   fire2: '#ffb52e',
   fire3: '#fff0b3',
+  coin: '#ffd23f',
+  coinRim: '#8a5a00',
+  coinShade: '#e0a417',
+  coinHi: '#fff6c9',
 };
 
 function hash(x: number, y: number) {
@@ -130,7 +134,7 @@ function drawCrate(c: CanvasRenderingContext2D, x: number, y: number) {
   for (const [a, b] of [[9, 9], [TS - 12, 9], [9, TS - 12], [TS - 12, TS - 12]]) c.fillRect(px + a, py + b, 3, 3);
 }
 
-export interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number }
+export interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number; ring?: boolean }
 
 export interface ViewState {
   reducedMotion: boolean;
@@ -140,8 +144,20 @@ export interface ViewState {
   boardKey: Tile[] | null;
 }
 
-export function spawnBurst(v: ViewState, tx: number, ty: number, kind: 'crate' | 'smoke') {
+export function spawnBurst(v: ViewState, tx: number, ty: number, kind: 'crate' | 'smoke' | 'coin' | 'level') {
   if (v.reducedMotion) return;
+  if (kind === 'coin' || kind === 'level') {
+    const cx = tx * TS + TS / 2;
+    const cy = ty * TS + TS / 2;
+    const sparks = kind === 'coin' ? 8 : 28;
+    v.particles.push({ x: cx, y: cy, vx: 0, vy: 0, life: 0, max: kind === 'coin' ? 18 : 34, color: C.coin, size: kind === 'coin' ? 26 : 72, ring: true });
+    for (let i = 0; i < sparks && v.particles.length < 120; i++) {
+      const a = (i / sparks) * Math.PI * 2;
+      const sp = kind === 'coin' ? 2.2 : 2.5 + (i % 3) * 1.4;
+      v.particles.push({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1, life: 0, max: kind === 'coin' ? 22 : 46, color: i % 2 ? C.coin : C.coinHi, size: kind === 'coin' ? 4 : 6 });
+    }
+    return;
+  }
   const n = kind === 'crate' ? 6 : 4;
   for (let i = 0; i < n && v.particles.length < 120; i++) {
     const a = Math.random() * Math.PI * 2;
@@ -176,6 +192,7 @@ export function drawGame(ctx: CanvasRenderingContext2D, g: Game, v: ViewState, f
       ctx.globalAlpha = 1;
     }
   }
+  for (const k of g.coins) drawCoin(ctx, (k % COLS) * TS + TS / 2, Math.floor(k / COLS) * TS + TS / 2, v.reducedMotion ? 0 : frame + k * 7);
   for (const [k, kind] of g.powerups) drawPower(ctx, k % COLS, Math.floor(k / COLS), kind, frame, v.reducedMotion);
   for (const b of g.bombs) drawBomb(ctx, b.x, b.y, b.fuse, frame, v.reducedMotion);
   drawFire(ctx, g);
@@ -186,6 +203,14 @@ export function drawGame(ctx: CanvasRenderingContext2D, g: Game, v: ViewState, f
   v.particles = v.particles.filter((pt) => pt.life < pt.max);
   for (const pt of v.particles) {
     pt.life++;
+    if (pt.ring) {
+      const t = pt.life / pt.max;
+      ctx.globalAlpha = 1 - t;
+      ctx.strokeStyle = pt.color;
+      ctx.lineWidth = 4 * (1 - t) + 1;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, 10 + pt.size * t, 0, Math.PI * 2); ctx.stroke();
+      continue;
+    }
     pt.x += pt.vx; pt.y += pt.vy; pt.vy += 0.12;
     ctx.globalAlpha = 1 - pt.life / pt.max;
     ctx.fillStyle = pt.color;
@@ -193,6 +218,27 @@ export function drawGame(ctx: CanvasRenderingContext2D, g: Game, v: ViewState, f
   }
   ctx.globalAlpha = 1;
   ctx.restore();
+}
+
+/** A gold pond penny stamped with a lily pad. It turns slowly; frame 0 is the still, face-on coin. */
+export function drawCoin(c: CanvasRenderingContext2D, cx: number, cy: number, frame: number) {
+  const turn = 0.3 + 0.7 * Math.abs(Math.cos(frame / 22));
+  const r = 12;
+  c.fillStyle = 'rgba(16,40,20,0.4)';
+  c.beginPath(); c.ellipse(cx + 1, cy + 14, 11 * turn + 1, 4, 0, 0, Math.PI * 2); c.fill();
+  c.save();
+  c.translate(cx, cy);
+  c.scale(turn, 1);
+  c.fillStyle = C.coinRim;
+  c.beginPath(); c.arc(0, 0, r + 2.5, 0, Math.PI * 2); c.fill();
+  c.fillStyle = C.coin;
+  c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = C.coinHi; c.lineWidth = 2;
+  c.beginPath(); c.arc(0, 0, r - 2, Math.PI * 1.05, Math.PI * 1.65); c.stroke();
+  // lily pad: a disc with one notch
+  c.fillStyle = C.coinRim;
+  c.beginPath(); c.moveTo(0, 0.5); c.arc(0, 0.5, 6.5, -Math.PI * 0.22, Math.PI * 1.55); c.closePath(); c.fill();
+  c.restore();
 }
 
 function drawPower(c: CanvasRenderingContext2D, x: number, y: number, kind: PowerKind, frame: number, still: boolean) {

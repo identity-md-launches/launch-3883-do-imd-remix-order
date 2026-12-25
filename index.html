@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Frog Blast: garden bomb arena</title>
-    <meta name="description" content="Drop bombs, blast through crates and outsmart rival frogs. Play solo against bots or a friend on one keyboard." />
+    <title>Pond Pennies: garden bomb arena</title>
+    <meta name="description" content="Blast through crates, grab gold coins and outsmart rival frogs. Play solo against bots or with a friend on one keyboard." />
     <meta name="theme-color" content="#0e3533" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Frog Blast" />
-    <meta property="og:description" content="Drop bombs, blast through crates and outsmart rival frogs." />
-    <meta property="og:image" content="cover.svg" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
+    <meta property="og:title" content="Pond Pennies" />
+    <meta property="og:description" content="Blast through crates, grab gold coins and outsmart rival frogs." />
+    <meta property="og:image" content="cover.webp" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="800" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   </head>
@@ -21,8 +21,9 @@
         <div class="menu-head">
           <img class="logo" src="logo.svg" alt="" width="72" height="72" />
           <div>
-            <h1 id="title">Frog Blast</h1>
-            <p class="lede">A garden bomb arena. Last frog standing wins the round; first to three wins the match.</p>
+            <h1 id="title">Pond Pennies</h1>
+            <p class="based">Based on Frog Blast</p>
+            <p class="lede">A garden bomb arena with coins to grab. Last frog standing wins the round; first to three wins the match.</p>
           </div>
         </div>
         <div class="menu-body">
@@ -48,7 +49,7 @@
             </div>
             <p id="storage-note" class="hint" hidden>Settings last for this visit only: storage is blocked here.</p>
           </div>
-          <canvas id="preview" class="preview" width="720" height="624" aria-label="Arena preview: four frogs in a garden maze of stone pillars and wooden crates" role="img"></canvas>
+          <canvas id="preview" class="preview" width="720" height="624" aria-label="Arena preview: four frogs in a garden maze of stone pillars, wooden crates and gold coins" role="img"></canvas>
         </div>
       </section>
 
@@ -58,6 +59,11 @@
           <div class="hud-mid">
             <div class="timer" id="timer" aria-label="Round time left">2:00</div>
             <div class="round" id="round-label">Round 1</div>
+          </div>
+          <div class="tally" role="group" aria-label="This match">
+            <span class="tally-item" id="tally-coins"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M8 8.4 11 5.6A4 4 0 1 1 8.6 4.3z" fill="#6b4700"/></svg><b>0</b> <span class="unit">coins</span></span>
+            <span class="tally-item" id="tally-levels"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 1h2v14H3z" fill="currentColor"/><path d="M5 2h9l-2.5 3.5L14 9H5z" fill="currentColor"/></svg><b>0</b> <span class="unit">levels</span></span>
+            <span class="goal" id="goal">Goal: 0 of 5 coins</span>
           </div>
           <div class="hud-btns">
             <button id="btn-mute" class="icon-btn" type="button" aria-pressed="false" aria-label="Mute sound">
@@ -75,6 +81,10 @@
             <div class="panel" role="dialog" aria-modal="true" aria-labelledby="ov-title">
               <h2 id="ov-title"></h2>
               <p id="ov-text" class="ov-text"></p>
+              <dl id="ov-tally" class="ov-tally" hidden>
+                <div><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M8 8.4 11 5.6A4 4 0 1 1 8.6 4.3z" fill="#6b4700"/></svg><dt>Coins</dt><dd id="ov-coins">0</dd></div>
+                <div><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 1h2v14H3z" fill="currentColor"/><path d="M5 2h9l-2.5 3.5L14 9H5z" fill="currentColor"/></svg><dt>Levels</dt><dd id="ov-levels">0</dd></div>
+              </dl>
               <table id="standings" class="standings" hidden>
                 <thead><tr><th scope="col">Frog</th><th scope="col">Wins</th><th scope="col">Score</th></tr></thead>
                 <tbody></tbody>
@@ -91,7 +101,7 @@
       </section>
 
       <dialog id="howto" class="howto" aria-labelledby="howto-title">
-        <h2 id="howto-title">How to play</h2>
+        <h2 id="howto-title" tabindex="-1" autofocus>How to play</h2>
         <div class="howto-grid">
           <div>
             <h3>Controls</h3>
@@ -101,6 +111,12 @@
               <dt>Touch</dt><dd>Solo only: d-pad on the left, bomb button on the right</dd>
               <dt>Pause</dt><dd><kbd>P</kbd> or <kbd>Esc</kbd>, or the pause button</dd>
             </dl>
+            <h3>Coins and levels</h3>
+            <ul class="rules">
+              <li>Gold coins lie around every garden, and more turn up under crates. Walk over one to grab it. Bots leave them alone and blasts do not harm them.</li>
+              <li>Every round is a level. Grab <strong>5 coins</strong>, then be the last frog standing to complete it.</li>
+              <li>In local versus, both players fill the same coin and level count.</li>
+            </ul>
           </div>
           <div>
             <h3>Bombs are dangerous to everyone</h3>

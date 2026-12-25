@@ -2,7 +2,7 @@ import '@fontsource/nunito/latin-400.css';
 import '@fontsource/nunito/latin-700.css';
 import '@fontsource/nunito/latin-800.css';
 import './style.css';
-import { DT, Dir, ROUND_TICKS, MAX_SPEED_LEVEL } from './sim/constants';
+import { DT, Dir, ROUND_TICKS, MAX_SPEED_LEVEL, LEVEL_COINS } from './sim/constants';
 import { createGame, step, nextRound, roundSecondsLeft, type Game, type PlayerSetup, type Difficulty } from './sim/game';
 import { Controllers, idleInput } from './sim/controllers';
 import { drawGame, drawFrog, spawnBurst, type ViewState } from './render/draw';
@@ -10,6 +10,7 @@ import { LOOKS } from './render/looks';
 import { Input, bindTouch } from './ui/input';
 import { Sound } from './ui/audio';
 import { Bridge } from './ui/bridge';
+import { Earn } from './ui/earn';
 import { loadPrefs, savePrefs, storageAvailable } from './ui/storage';
 
 type Mode = { kind: 'solo'; difficulty: Difficulty } | { kind: 'versus'; bots: boolean };
@@ -22,6 +23,7 @@ const els = {
   standings: $<HTMLTableElement>('standings'), live: $('live'), howto: $<HTMLDialogElement>('howto'),
   mute: $<HTMLButtonElement>('btn-mute'), pause: $<HTMLButtonElement>('btn-pause'), menuSound: $<HTMLButtonElement>('menu-sound'),
   volume: $<HTMLInputElement>('volume'), versusBots: $<HTMLInputElement>('versus-bots'), storageNote: $('storage-note'),
+  tallyCoins: $('tally-coins'), tallyLevels: $('tally-levels'), goal: $('goal'), ovTally: $('ov-tally'),
   dpad: $('dpad'), bombBtn: $('bomb-btn'),
 };
 
@@ -40,6 +42,8 @@ const bridge = new Bridge({
   pause: () => setPaused('host', true),
   resume: () => setPaused('host', false),
 });
+
+const earn = new Earn();
 
 let game: Game | null = null;
 let controllers: Controllers | null = null;
@@ -137,6 +141,7 @@ function startMatch(m: Mode) {
   mode = m;
   game = createGame({ players: playersFor(m), difficulty: m.kind === 'solo' ? m.difficulty : 'normal', seed: randomSeed() });
   controllers = new Controllers(game);
+  earn.start();
   input.clear();
   releaseTouch();
   input.solo = m.kind === 'solo';
@@ -181,6 +186,7 @@ function showScreen(s: 'menu' | 'game') {
 }
 
 function quitToMenu() {
+  earn.end(); // no-op when the match was already over
   game = null;
   controllers = null;
   pauseReasons.delete('user');
@@ -272,7 +278,8 @@ function showOverlay(kind: typeof overlayKind, title: string, text: string, acti
     return b;
   }));
   els.standings.hidden = !table;
-  if (table && game) fillStandings(game);
+  els.ovTally.hidden = !table;
+  if (table && game) { fillStandings(game); fillTally(game); }
   els.overlay.hidden = false;
   const first = els.ovActions.querySelector<HTMLButtonElement>('button');
   (first ?? els.overlay.querySelector<HTMLElement>('.panel'))?.focus({ preventScroll: true });
@@ -308,30 +315,43 @@ function fillStandings(g: Game) {
   }));
 }
 
+function fillTally(g: Game) {
+  $('ov-coins').textContent = String(g.coinCount);
+  $('ov-levels').textContent = String(g.levelCount);
+}
+
+/** Did this round win also complete the level? Says so, or says what was missing. */
+function levelNote(g: Game, winner: number) {
+  if (g.players[winner].controller === 'bot') return '';
+  return levelDone(g) ? 'Level complete! '
+    : `Grab ${LEVEL_COINS} coins before you win to complete the level. `;
+}
+
 function onPhaseChange(g: Game) {
   if (g.phase === 'roundResult' || g.phase === 'matchOver') {
     const r = g.results.at(-1)!;
     const w = r.winner !== null ? g.players[r.winner] : null;
     if (g.phase === 'matchOver') {
+      earn.end();
       const champ = g.players[g.matchWinner!];
       if (reportedFor !== g) { reportedFor = g; reports++; bridge.gameOver(g.players[0].score); }
       sound.play('match');
       const p1 = g.players[0];
-      showOverlay('match', `${champ.name} wins the match`, `${champ.name} reached three round wins. Player 1 finished with ${p1.score} points.`, [
+      showOverlay('match', `${champ.name} wins the match`, `${levelNote(g, champ.id)}${champ.name} reached three round wins. Player 1 finished with ${p1.score} points.`, [
         { label: 'Rematch', primary: true, run: () => startMatch(mode) },
         { label: 'Main menu', run: quitToMenu },
       ], true);
       els.live.textContent = `${champ.name} wins the match.`;
     } else {
       const title = w ? `${w.name} wins round ${r.round}` : `Round ${r.round} is a draw`;
-      const text = w ? `${w.name} was the last frog standing. +25 points.`
+      const text = w ? `${levelNote(g, w.id)}${w.name} was the last frog standing. +25 points.`
         : r.reason === 'timeout' ? 'Time ran out with more than one frog standing. Nobody gets the win.'
           : 'The last frogs went out together. Nobody gets the win.';
       showOverlay('round', title, text, [
         { label: 'Next round', primary: true, run: () => { nextRound(g); controllers?.reset(); input.clear(); enterPlay(); } },
         { label: 'Quit to menu', run: quitToMenu },
       ], true);
-      els.live.textContent = title;
+      els.live.textContent = w ? `${title}. ${levelNote(g, w.id)}`.trim() : title;
     }
   }
 }
@@ -392,6 +412,32 @@ function updateHud(g: Game) {
   els.timer.classList.toggle('low', g.roundTick > ROUND_TICKS - 60 * 15);
   const rl = `Round ${g.round}`;
   if (els.roundLabel.textContent !== rl) els.roundLabel.textContent = rl;
+  setCount(els.tallyCoins, g.coinCount, 'coin', 'coins');
+  setCount(els.tallyLevels, g.levelCount, 'level', 'levels');
+  const goal = goalText(g);
+  if (els.goal.textContent !== goal) els.goal.textContent = goal;
+}
+
+function setCount(el: HTMLElement, n: number, one: string, many: string) {
+  const b = el.querySelector('b')!;
+  const v = String(n);
+  if (b.textContent === v) return;
+  b.textContent = v;
+  el.querySelector('.unit')!.textContent = n === 1 ? one : many;
+  el.classList.remove('bump');
+  if (n > 0 && !view.reducedMotion) { void el.offsetWidth; el.classList.add('bump'); }
+}
+
+function levelDone(g: Game) {
+  const w = g.results.at(-1)?.winner;
+  return w != null && g.players[w].controller !== 'bot' && g.roundCoins >= LEVEL_COINS;
+}
+
+/** What stands between the player and a completed level, right now. */
+function goalText(g: Game) {
+  if (g.phase !== 'countdown' && g.phase !== 'playing') return levelDone(g) ? 'Level complete' : 'Level over';
+  if (!g.players.some((p) => p.alive && p.controller !== 'bot')) return 'You are out';
+  return g.roundCoins < LEVEL_COINS ? `Goal: ${g.roundCoins} of ${LEVEL_COINS} coins` : 'Goal: last frog standing';
 }
 
 function banner(text: string) {
@@ -412,12 +458,21 @@ function tick() {
       case 'explode': sound.play('boom'); view.shake = Math.min(6, 3 + e.count); spawnBurst(view, e.x, e.y, 'smoke'); break;
       case 'crate': sound.play('crate'); spawnBurst(view, e.x, e.y, 'crate'); break;
       case 'pickup': sound.play('pickup'); break;
+      case 'coin': sound.play('coin'); spawnBurst(view, e.x, e.y, 'coin'); earn.coin(); break;
       case 'out': sound.play('out'); break;
       case 'countdown': sound.play('tick'); banner(String(e.n)); break;
       case 'go': sound.play('go'); banner('Go!'); setTimeout(() => { if (els.banner.textContent === 'Go!') els.banner.textContent = ''; }, 700); break;
       case 'roundEnd': {
-        sound.play(e.winner === null ? 'draw' : 'win');
+        if (!g.events.some((x) => x.type === 'level')) sound.play(e.winner === null ? 'draw' : 'win');
         banner(e.winner === null ? 'Draw' : `${g.players[e.winner].name} wins!`);
+        break;
+      }
+      case 'level': {
+        const p = g.players[e.player];
+        sound.play('level');
+        banner('Level complete!');
+        spawnBurst(view, p.x, p.y, 'level');
+        earn.task();
         break;
       }
       default: break;
@@ -469,10 +524,13 @@ if (new URLSearchParams(location.search).has('e2e')) {
     state: () => game && {
       screen, phase: game.phase, paused: isPaused(), reasons: [...pauseReasons], tick: game.tick, roundTick: game.roundTick,
       round: game.round, overlay: overlayKind, reports, loops, held: input.heldCount(), audio: sound.state, muted: sound.muted,
+      coins: [...game.coins], coinCount: game.coinCount, roundCoins: game.roundCoins, levelCount: game.levelCount,
       bombs: game.bombs.map((b) => ({ ...b })), fire: game.fire.size, crates: game.tiles.filter((t) => t === 3).length,
       players: game.players.map((p) => ({ name: p.name, controller: p.controller, x: p.x, y: p.y, alive: p.alive, score: p.score, roundWins: p.roundWins, bombCap: p.bombCap, range: p.range })),
       results: game.results,
     },
+    /** The live game object, so a test pilot can see the board it plays on. */
+    raw: () => game,
     menuState: () => ({ screen, reports, loops, audio: sound.state, muted: sound.muted, storage: canStore }),
     /** Advance the simulation synchronously (ignored while paused, like the real loop). */
     run: (n: number) => { for (let i = 0; i < n && game && !isPaused(); i++) tick(); },

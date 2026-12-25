@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { emptyGame, setCrate, run, place, park, still } from './helpers';
 import { step, createGame, nextRound, bombAt, type PlayerInput } from '../../src/sim/game';
-import { Dir, Tile, FUSE_TICKS, BLAST_TICKS, ROUND_TICKS, COUNTDOWN_TICKS, SPAWNS } from '../../src/sim/constants';
-import { generateArena, validateArena, idx, spawnClearTiles } from '../../src/sim/arena';
+import { Dir, Tile, FUSE_TICKS, BLAST_TICKS, ROUND_TICKS, COUNTDOWN_TICKS, SPAWNS, FLOOR_COINS, CRATE_COINS, LEVEL_COINS } from '../../src/sim/constants';
+import { generateArena, validateArena, scatterCoins, flood, idx, spawnClearTiles } from '../../src/sim/arena';
 import { makeRng } from '../../src/sim/rng';
 import { Controllers } from '../../src/sim/controllers';
 
@@ -298,5 +298,79 @@ describe('bots', () => {
       expect(bombAt(g, 1, 1)).toBeUndefined();
     }
     expect(escaped).toBe(20);
+  });
+});
+
+describe('coins and levels', () => {
+  const coinsOnly = (ctrls: Parameters<typeof emptyGame>[0]) => {
+    const g = emptyGame(ctrls);
+    g.coins.clear();
+    g.hiddenCoins.clear();
+    return g;
+  };
+
+  it('scatters the same number of coins in every garden, never inside a spawn pocket or on an upgrade', () => {
+    const rng = makeRng(9);
+    for (let i = 0; i < 300; i++) {
+      const a = generateArena(rng);
+      const { lying, hidden } = scatterCoins(makeRng(i), a);
+      expect(lying.size + hidden.size).toBe(FLOOR_COINS + CRATE_COINS);
+      const pockets = new Set(SPAWNS.flatMap(([x, y]) => [...flood(a.tiles, x, y, (t) => t === Tile.Floor)]));
+      for (const k of lying) { expect(a.tiles[k]).toBe(Tile.Floor); expect(pockets.has(k)).toBe(false); }
+      for (const k of hidden) { expect(a.tiles[k]).toBe(Tile.Crate); expect(a.hidden.has(k)).toBe(false); }
+    }
+  });
+
+  it('a human frog grabs a coin once; a bot walks past it', () => {
+    const g = coinsOnly(['p1', 'bot']);
+    place(g, 0, 5, 5);
+    place(g, 1, 9, 9);
+    g.coins.add(idx(5, 5)).add(idx(9, 9));
+    step(g, [still, still]);
+    expect(g.events).toEqual([{ type: 'coin', x: 5, y: 5, player: 0 }]);
+    run(g, 30);
+    expect(g.coinCount).toBe(1);
+    expect(g.coins.has(idx(9, 9))).toBe(true);
+    expect(g.players[0].score).toBe(0); // the match score is unchanged by coins
+  });
+
+  it('a coin under a crate appears when the crate breaks, and survives later blasts', () => {
+    const g = coinsOnly(['p1', 'p2']);
+    place(g, 0, 5, 5);
+    place(g, 1, 13, 11);
+    setCrate(g, 7, 5);
+    g.hiddenCoins.add(idx(7, 5));
+    step(g, [{ dir: Dir.None, bomb: true }, still]);
+    place(g, 0, 1, 9);
+    run(g, FUSE_TICKS);
+    expect(g.coins.has(idx(7, 5))).toBe(true);
+    g.bombs.push({ id: 50, owner: 0, x: 7, y: 5, fuse: 1, range: 2, placedTick: g.tick });
+    run(g, 2);
+    expect(g.coins.has(idx(7, 5))).toBe(true);
+  });
+
+  const winWith = (coins: number, winner: number) => {
+    const g = coinsOnly(['p1', 'bot']);
+    place(g, 1, 9, 9);
+    for (let i = 0; i < coins; i++) { place(g, 0, 1, 1 + i); g.coins.add(idx(1, 1 + i)); run(g, 1); }
+    g.players[1 - winner].alive = false;
+    run(g, 1);
+    return g;
+  };
+
+  it('a level needs the coins and the win: no coins, or a bot winning, completes nothing', () => {
+    const done = winWith(LEVEL_COINS, 0);
+    expect(done.events).toContainEqual({ type: 'level', round: 1, player: 0 });
+    expect(done.levelCount).toBe(1);
+    expect(winWith(LEVEL_COINS - 1, 0).levelCount).toBe(0);
+    expect(winWith(LEVEL_COINS, 1).levelCount).toBe(0);
+  });
+
+  it('the coin goal starts again each garden while the match total carries over', () => {
+    const g = winWith(LEVEL_COINS, 0);
+    run(g, 200);
+    nextRound(g);
+    expect([g.roundCoins, g.coinCount, g.levelCount]).toEqual([0, LEVEL_COINS, 1]);
+    expect(g.coins.size + g.hiddenCoins.size).toBe(FLOOR_COINS + CRATE_COINS);
   });
 });

@@ -3,7 +3,7 @@
  * (sandbox without allow-same-origin) throw on the mere `localStorage` access,
  * so every touch is wrapped and failures fall back to memory.
  */
-const KEY = 'frog-blast:prefs:v1';
+const KEY = 'pond-pennies:prefs:v1';
 
 export interface Prefs { muted: boolean; volume: number; difficulty: 'easy' | 'normal'; versusBots: boolean }
 export const defaults: Prefs = { muted: false, volume: 0.7, difficulty: 'normal', versusBots: false };
@@ -11,7 +11,7 @@ export const defaults: Prefs = { muted: false, volume: 0.7, difficulty: 'normal'
 function store(): Storage | null {
   try {
     const s = window.localStorage;
-    const probe = '__fb_probe__';
+    const probe = '__pp_probe__';
     s.setItem(probe, '1');
     s.removeItem(probe);
     return s;

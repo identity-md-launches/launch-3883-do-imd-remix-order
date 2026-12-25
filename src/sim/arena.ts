@@ -1,4 +1,4 @@
-import { COLS, ROWS, Tile, SPAWNS, CRATE_DENSITY, POWERUP_CHANCE, PowerKind } from './constants';
+import { COLS, ROWS, Tile, SPAWNS, CRATE_DENSITY, POWERUP_CHANCE, FLOOR_COINS, CRATE_COINS, PowerKind } from './constants';
 import type { Rng } from './rng';
 
 export const idx = (x: number, y: number) => y * COLS + x;
@@ -115,6 +115,33 @@ export function flood(tiles: Tile[], sx: number, sy: number, pass: (t: Tile) => 
     }
   }
   return seen;
+}
+
+/**
+ * Lay out one garden's coins: some on open floor, some under crates that hold no
+ * upgrade. No coin lies in a corner a frog can walk to without blasting its way
+ * out, so every coin takes at least one bomb to reach.
+ */
+export function scatterCoins(rng: Rng, arena: Arena): { lying: Set<number>; hidden: Set<number> } {
+  const near = new Set<number>();
+  for (const [sx, sy] of SPAWNS) for (const k of flood(arena.tiles, sx, sy, (t) => t === Tile.Floor)) near.add(k);
+  const floor: number[] = [];
+  const crates: number[] = [];
+  arena.tiles.forEach((t, k) => {
+    if (t === Tile.Floor && !near.has(k)) floor.push(k);
+    else if (t === Tile.Crate && !arena.hidden.has(k)) crates.push(k);
+  });
+  const lying = new Set(draw(rng, floor, FLOOR_COINS));
+  // Too few open tiles in this layout: the rest go under crates, so every garden holds the same number.
+  const hidden = new Set(draw(rng, crates, CRATE_COINS + FLOOR_COINS - lying.size));
+  return { lying, hidden };
+}
+
+function draw(rng: Rng, from: number[], n: number): number[] {
+  const pool = [...from];
+  const out: number[] = [];
+  while (pool.length && out.length < n) out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+  return out;
 }
 
 /** Tiles covered by a blast against a static tile map (crates stop a ray and are included). */

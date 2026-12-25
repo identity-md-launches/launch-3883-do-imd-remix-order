@@ -2,9 +2,9 @@ import {
   COLS, ROWS, Tile, Dir, DIR_VEC, PowerKind, SPAWNS, DT,
   FUSE_TICKS, BLAST_TICKS, ROUND_TICKS, COUNTDOWN_TICKS, ROUND_END_TICKS, WINS_TO_MATCH,
   START_BOMBS, START_RANGE, MAX_BOMBS, MAX_RANGE, BASE_SPEED, SPEED_STEP, MAX_SPEED_LEVEL,
-  SCORE_KILL, SCORE_CRATE, SCORE_ROUND,
+  SCORE_KILL, SCORE_CRATE, SCORE_ROUND, LEVEL_COINS,
 } from './constants';
-import { generateArena, idx, inBounds } from './arena';
+import { generateArena, scatterCoins, idx, inBounds } from './arena';
 import { makeRng, type Rng } from './rng';
 
 export type Controller = 'p1' | 'p2' | 'bot';
@@ -85,6 +85,8 @@ export type GameEvent =
   | { type: 'explode'; x: number; y: number; count: number }
   | { type: 'crate'; x: number; y: number }
   | { type: 'pickup'; player: number; kind: PowerKind }
+  | { type: 'coin'; x: number; y: number; player: number }
+  | { type: 'level'; round: number; player: number }
   | { type: 'out'; player: number; by: number }
   | { type: 'go' }
   | { type: 'countdown'; n: number }
@@ -111,6 +113,11 @@ export interface Game {
   tiles: Tile[];
   hidden: Map<number, PowerKind>;
   powerups: Map<number, PowerKind>;
+  coins: Set<number>; // tiles with a coin to grab
+  hiddenCoins: Set<number>; // coins still under a crate
+  coinCount: number; // coins the human players grabbed this match
+  roundCoins: number; // of those, in the current garden
+  levelCount: number; // levels completed this match
   bombs: Bomb[];
   fire: Map<number, Fire>;
   burning: Map<number, number>; // crate tile -> tick it was broken (for animation)
@@ -135,7 +142,8 @@ export function createGame(cfg: MatchConfig): Game {
     score: 0, roundWins: 0, kills: 0, crates: 0, outTick: -1, reactTick: -100, reaction: '',
   }));
   const g: Game = {
-    cfg, rng, tiles: [], hidden: new Map(), powerups: new Map(), bombs: [], fire: new Map(),
+    cfg, rng, tiles: [], hidden: new Map(), powerups: new Map(),
+    coins: new Set(), hiddenCoins: new Set(), coinCount: 0, roundCoins: 0, levelCount: 0, bombs: [], fire: new Map(),
     burning: new Map(), players, phase: 'countdown', tick: 0, phaseTick: 0, roundTick: 0, round: 0,
     results: [], matchWinner: null, nextBombId: 1, events: [],
   };
@@ -152,6 +160,11 @@ export function startRound(g: Game) {
   g.fire = new Map();
   g.burning = new Map();
   g.round += 1;
+  // Coins draw from their own generator, so they never change a seed's gardens or bots.
+  const coins = scatterCoins(makeRng((g.cfg.seed ^ Math.imul(g.round, 0x9e3779b1)) >>> 0), arena);
+  g.coins = coins.lying;
+  g.hiddenCoins = coins.hidden;
+  g.roundCoins = 0;
   g.roundTick = 0;
   g.phase = 'countdown';
   g.phaseTick = 0;
@@ -332,6 +345,19 @@ function playTick(g: Game, inputs: PlayerInput[]) {
     g.events.push({ type: 'pickup', player: p.id, kind });
   }
 
+  // Coins: only human frogs pick them up; bots walk past. Blasts do not harm them.
+  for (const p of g.players) {
+    if (!p.alive || p.controller === 'bot') continue;
+    const x = tileOf(p.x);
+    const y = tileOf(p.y);
+    if (!g.coins.delete(idx(x, y))) continue;
+    g.coinCount++;
+    g.roundCoins++;
+    p.reaction = 'pickup';
+    p.reactTick = g.tick;
+    g.events.push({ type: 'coin', x, y, player: p.id });
+  }
+
   // 3. Fuses tick for bombs already on the board (a new bomb gets its full 2.5 s).
   for (const b of g.bombs) b.fuse--;
 
@@ -472,6 +498,7 @@ function detonate(g: Game, initial: Bomb[]) {
     g.players[b.owner].crates++;
     const kind = g.hidden.get(k);
     if (kind) { g.hidden.delete(k); g.powerups.set(k, kind); }
+    if (g.hiddenCoins.delete(k)) g.coins.add(k);
     g.events.push({ type: 'crate', x: k % COLS, y: Math.floor(k / COLS) });
   }
   const first = initial[0];
@@ -491,6 +518,12 @@ function endRound(g: Game, winner: number | null, reason: RoundResult['reason'])
   g.phase = 'roundEnd';
   g.phaseTick = 0;
   g.events.push({ type: 'roundEnd', winner });
+  // A level is complete when a human frog wins a garden it has also collected from:
+  // outlasting the bots from a corner is a round win, not a completed level.
+  if (winner !== null && g.players[winner].controller !== 'bot' && g.roundCoins >= LEVEL_COINS) {
+    g.levelCount++;
+    g.events.push({ type: 'level', round: g.round, player: winner });
+  }
 }
 
 export { ROWS, COLS };

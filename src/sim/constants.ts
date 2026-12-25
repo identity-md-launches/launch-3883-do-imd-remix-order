@@ -23,6 +23,11 @@ export const SCORE_KILL = 100;
 export const SCORE_CRATE = 10;
 export const SCORE_ROUND = 25;
 
+// Coins. A match is one paid round: three completed levels plus about 85 coins is a good one.
+export const FLOOR_COINS = 12; // lying in the open, outside every spawn pocket
+export const CRATE_COINS = 14; // revealed when their crate breaks
+export const LEVEL_COINS = 5; // coins to grab in a garden before winning it completes the level
+
 export const CRATE_DENSITY = 0.72;
 export const POWERUP_CHANCE = 0.32;
 
